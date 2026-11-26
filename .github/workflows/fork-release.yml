@@ -1,0 +1,199 @@
+# Community fork ("direct" build).
+#
+# Every 6 hours: find upstream's newest stable release (vX.Y.Z), rebase this
+# fork's commits onto it, build and test the Apple Silicon app with upstream's
+# own macos-build.yml, and publish it here as release vX.Y.Z-direct.
+#
+# A rebase conflict publishes nothing and opens an issue instead; fix it by
+# hand (see the issue) and run this workflow again from the Actions tab.
+# To rebuild an existing release, delete it (and its tag) first.
+#
+# Needs the repository secret FORK_PAT: a fine-grained token for this fork
+# with "Contents" and "Workflows" read/write. The default GITHUB_TOKEN may not
+# push the rebased branch, because upstream releases change workflow files.
+name: Fork - sync upstream and publish macOS build
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+env:
+  UPSTREAM: https://github.com/Lee-xeo/Claude-Cage.git
+  BRANCH: direct
+
+jobs:
+  sync:
+    if: github.repository != 'Lee-xeo/Claude-Cage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      build: ${{ steps.sync.outputs.build }}
+      tag: ${{ steps.sync.outputs.tag }}
+      sha: ${{ steps.sync.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.FORK_PAT }}
+      - name: Rebase onto upstream's newest stable release
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'LCO Assistant'
+          git config user.email 'claude@latecommitoffice.com'
+          # Upstream tags go to a private namespace and are never pushed here.
+          git fetch --no-tags "$UPSTREAM" '+refs/tags/v*:refs/upstream-tags/v*'
+          tag=$(git for-each-ref --format='%(refname:lstrip=2)' refs/upstream-tags \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          [[ -n "$tag" ]] || { echo 'No stable upstream release found.' >&2; exit 1; }
+          target=$(git rev-parse "refs/upstream-tags/$tag^{commit}")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag-direct" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag-direct already exists; nothing to do."
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          before=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "$target" HEAD; then
+            echo "$BRANCH is already based on $tag."
+          else
+            base=$(git merge-base HEAD "$target")
+            echo "Rebasing $(git rev-list --count "$base..HEAD") fork commits onto $tag."
+            if ! git rebase --onto "$target" "$base"; then
+              conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- `/; s/$/`/')
+              git rebase --abort
+              title="Rebase onto upstream $tag needs a manual fix"
+              body=$(printf '%s\n\n%s\n\n%s\n%s\n%s\n%s\n%s\n\n%s\n' \
+                "Upstream released $tag, but the fork's commits no longer apply cleanly. Conflicting files:" \
+                "$conflicts" \
+                '```sh' \
+                "git fetch $UPSTREAM 'refs/tags/$tag:refs/tags/$tag'" \
+                "git checkout $BRANCH && git rebase --onto $tag \$(git merge-base HEAD $tag)" \
+                "# resolve, git add, git rebase --continue, then:" \
+                "git push --force-with-lease origin $BRANCH"$'\n''```' \
+                'Then run this workflow again from the Actions tab. Close this issue once the release is published.')
+              existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+              if [[ -n "$existing" ]]; then
+                gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+              fi
+              echo "::error::Rebase onto $tag conflicts; see the issue."
+              exit 1
+            fi
+            git push --force-with-lease="$BRANCH:$before" origin "HEAD:$BRANCH"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+
+  # Upstream's own Apple Silicon build: ad-hoc signed, with its full test
+  # suite. The workflow file comes from the commit that started this run, so
+  # right after a rebase it is the previous release's version; if that build
+  # fails, run this workflow again to use the new one.
+  macos:
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
+    uses: ./.github/workflows/macos-build.yml
+    with:
+      ref: ${{ needs.sync.outputs.sha }}
+      release: false
+      artifact_name: fork-macos-arm64
+
+  # Other platforms are off. To turn one on, uncomment its job, add it to
+  # publish's "needs", download its artifact there and attach the package.
+  #
+  # macos-intel:
+  #   needs: sync
+  #   if: needs.sync.outputs.build == 'true'
+  #   uses: ./.github/workflows/macos-intel-build.yml
+  #   with:
+  #     ref: ${{ needs.sync.outputs.sha }}
+  #     artifact_name: fork-macos-amd64
+  #
+  # windows:
+  #   needs: sync
+  #   if: needs.sync.outputs.build == 'true'
+  #   uses: ./.github/workflows/windows-build.yml
+  #   with:
+  #     ref: ${{ needs.sync.outputs.sha }}
+  #     release: false
+  #     artifact_name: fork-windows-amd64
+  #
+  # linux:
+  #   needs: sync
+  #   if: needs.sync.outputs.build == 'true'
+  #   uses: ./.github/workflows/linux-build.yml
+  #   with:
+  #     ref: ${{ needs.sync.outputs.sha }}
+  #     release: false
+  #     artifact_name: fork-linux-amd64
+
+  publish:
+    needs: [sync, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fork-macos-arm64
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.sync.outputs.tag }}
+          SHA: ${{ needs.sync.outputs.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(dist/Cage-*-macos-arm64-test.tar.gz)
+          [[ ${#archives[@]} -eq 1 ]] || { echo "Expected one app archive, found: ${archives[*]:-none}" >&2; exit 1; }
+          version=${archives[0]#dist/Cage-}
+          version=${version%-macos-arm64-test.tar.gz}
+          asset="Cage-$version-direct-macos-arm64.tar.gz"
+          mv "${archives[0]}" "$asset"
+          # SHA256SUMS from the build is not published: GitHub shows digests.
+          cat > notes.md <<EOF
+          > [!WARNING]
+          > **这是社区修改版，不是官方 Claude Cage。** 本版本新增"直连"模式，可以不经代理直接联网。开启后，你的真实 IP 地址和所在地会直接暴露给 Anthropic 及你访问的所有网站。**只有当你本人身处 [Anthropic 支持的国家和地区](https://www.anthropic.com/supported-countries) 时才可使用直连模式。** 在不受支持的地区使用可能导致账号被封禁，后果自负。看不懂这段话的意思？请使用[官方版本](https://github.com/Lee-xeo/Claude-Cage)。
+          >
+          > **This is an unofficial community build, not the official Claude Cage.** It adds a "Direct" mode that connects without a proxy. When it's on, your real IP address and location are visible to Anthropic and every site you visit. **Only use Direct mode while you are physically in a [region Anthropic supports](https://www.anthropic.com/supported-countries).** Using it anywhere else can get your account banned. Use at your own risk. Not sure what this means? Use the [official version](https://github.com/Lee-xeo/Claude-Cage) instead.
+
+          Official Claude Cage [$TAG](https://github.com/Lee-xeo/Claude-Cage/releases/tag/$TAG) for Apple Silicon Macs, plus:
+
+          - **直连 / Direct:** a built-in node, "直连（不使用代理）". Select it under 网络与代理 → 节点 and click 应用代理. All of Cage's network checks still run.
+          - **自动更新已关闭 / Updates off:** the in-app updater would install the official build over this one. Download new versions from this page instead.
+
+          ## 安装 / Install
+
+          1. 下载并解压 \`$asset\`。Download and extract it.
+          2. 退出 Cage，把 \`Cage.app\` 拖入"应用程序"并替换旧版本。Quit Cage, then move \`Cage.app\` to Applications, replacing any existing copy.
+          3. 此版本为临时签名，未经 Apple 公证，首次打开前请运行：This build is ad-hoc signed and not notarized. Before the first launch, run:
+             \`\`\`sh
+             xattr -dr com.apple.quarantine /Applications/Cage.app
+             \`\`\`
+
+          ## 与官方版互换 / Switching with the official build
+
+          Both builds use the same \`~/.claude-cage\` folder, so you can replace one with the other in either direction without migrating anything. Run only one at a time.
+
+          - 换回官方版时如果正在使用直连，官方版会提示"请先选择有效的最终出口"，在应用代理节点之前保持离线。If Direct was selected, the official build stays offline until you apply a proxy node.
+          - 指纹解锁、"记住登录"和麦克风等系统权限与应用签名绑定，互换后可能需要重新设置。Touch ID unlock, "remember login" and macOS permissions are tied to the app's signature and may need setting up again after a swap.
+          - 请换到基于相同或更新官方版本的修改版。Swap to a fork release built on the same or a newer official release.
+          EOF
+          gh release create "$TAG-direct" "$asset" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "Cage $version (direct)" \
+            --notes-file notes.md
