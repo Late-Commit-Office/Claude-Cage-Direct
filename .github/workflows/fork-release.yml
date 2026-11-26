@@ -14,7 +14,7 @@
 name: Fork - sync upstream and publish macOS build
 on:
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '23 3 * * *'
   workflow_dispatch:
 permissions:
   contents: read
