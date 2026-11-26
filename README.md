@@ -1,3 +1,8 @@
+> [!WARNING]
+> **这是社区修改版，不是官方 Claude Cage。** 本版本新增"直连"模式，可以不经代理直接联网。开启后，你的真实 IP 地址和所在地会直接暴露给 Anthropic 及你访问的所有网站。**只有当你本人身处 [Anthropic 支持的国家和地区](https://www.anthropic.com/supported-countries) 时才可使用直连模式。** 在不受支持的地区使用可能导致账号被封禁，后果自负。看不懂这段话的意思？请使用[官方版本](https://github.com/Lee-xeo/Claude-Cage)。
+>
+> **This is an unofficial community build, not the official Claude Cage.** It adds a "Direct" mode that connects without a proxy. When it's on, your real IP address and location are visible to Anthropic and every site you visit. **Only use Direct mode while you are physically in a [region Anthropic supports](https://www.anthropic.com/supported-countries).** Using it anywhere else can get your account banned. Use at your own risk. Not sure what this means? Use the [official version](https://github.com/Lee-xeo/Claude-Cage) instead.
+
 <div align="center">
 
 <h1>Claude Cage</h1>
