@@ -87,6 +87,9 @@ func Run(configPath string, args []string, output io.Writer) int {
 	if len(args) != 1 || (args[0] != "check" && args[0] != "download") {
 		return fail(errors.New("更新操作无效"))
 	}
+	if updatesDisabled {
+		return reportUpdatesDisabled(&state, emit)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	client := updateClient(configPath)
