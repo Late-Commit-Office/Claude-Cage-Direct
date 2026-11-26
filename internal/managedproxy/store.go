@@ -165,11 +165,12 @@ func readStore(profile string) (b []byte, missing bool, err error) {
 func parseStore(b []byte, missing bool) (Store, error) {
 	var s Store
 	if missing {
-		return Store{Version: 1, Port: 17896, Auth: Token(), Sources: []Source{}}, nil
+		return Store{Version: 1, Port: 17896, Auth: Token(), Sources: withDirect([]Source{})}, nil
 	}
 	if len(b) > maxStoreSize || json.Unmarshal(b, &s) != nil || s.Version != 1 || s.Port < 1024 || s.Port > 65535 || len(s.Auth) != 48 {
 		return s, errors.New("Cage 代理配置无效，请恢复私有配置备份")
 	}
+	s.Sources = withDirect(s.Sources)
 	return s, nil
 }
 func Write(path string, data []byte) error {
@@ -196,6 +197,7 @@ func Write(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 func (s Store) Save(profile string) error {
+	s.Sources = withoutDirect(s.Sources)
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err

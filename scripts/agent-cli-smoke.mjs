@@ -72,7 +72,7 @@ try {
   const rejected = call(['call', 'settings.patch', '--input', '-'], { patch: { proxy_url: 'socks5://127.0.0.1:1' } }, 1);
   assert.equal(rejected.error.code, 'request_rejected');
   const proxy = call(['call', 'proxy.status']);
-  assert.equal(proxy.data.sources.length, 0);
+  assert.equal(proxy.data.sources.filter((source) => source.id !== '0000000000000000').length, 0); // fork: built-in direct source
   assert.ok(!JSON.stringify(proxy).includes('proxy_url'));
   const bundle = join(profile, 'diagnostics.zip');
   call(['diagnostics', '--output', bundle]);
