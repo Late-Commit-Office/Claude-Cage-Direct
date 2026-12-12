@@ -164,7 +164,7 @@ func readStore(profile string) (b []byte, missing bool, err error) {
 	return b, false, err
 }
 
-func parseStore(b []byte, missing bool) (Store, error) {
+func parseUpstreamStore(b []byte, missing bool) (Store, error) {
 	if missing {
 		return Store{Version: 1, Port: legacyDefaultPort, AutoPort: true, Auth: Token(), Sources: []Source{}}, nil
 	}
@@ -206,7 +206,7 @@ func Write(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-func (s Store) Save(profile string) error {
+func (s Store) saveUpstream(profile string) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
