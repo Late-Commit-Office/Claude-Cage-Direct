@@ -73,7 +73,7 @@ try {
   const rejected = call(['call', 'settings.patch', '--input', '-'], { patch: { proxy_url: 'socks5://127.0.0.1:1' } }, 1);
   assert.equal(rejected.error.code, 'request_rejected');
   const proxy = call(['call', 'proxy.status']);
-  assert.equal(proxy.data.sources.length, 0);
+  assert.equal(proxy.data.sources.filter((source) => source.id !== '0000000000000000').length, 0); // fork: built-in direct source
   assert.ok(!JSON.stringify(proxy).includes('proxy_url'));
   // Simulate a saved route whose revision has not reached config.json (#1576).
   // proxy.select would replace this chain with just its final node.
