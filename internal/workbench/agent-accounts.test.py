@@ -80,7 +80,8 @@ class CageAgent(unittest.TestCase):
         self.assertEqual(self.calls()[0]["args"], ["login"])
         self.assertEqual(self.calls()[0]["home"], str(path))
         self.assertEqual(self.listing(), [{"id": "codex/work", "provider": "codex", "provider_name": "Codex",
-                                           "name": "work", "label": "Büro", "ready": True}])
+                                           "name": "work", "label": "Büro", "ready": True,
+                                           "home_env": "CODEX_HOME"}])
 
     def test_login_methods(self):
         self.login("device", "--device")

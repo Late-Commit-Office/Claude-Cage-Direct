@@ -38,6 +38,8 @@ type terminalRequest struct {
 	sessionEnvID      string
 	observeProgram    bool
 	controlapi.TerminalRequest
+	AgentAccountID string `json:"agent_account_id,omitempty"`
+	agentTitle     string
 	loginDraft     *claudeSelection
 	afterLogin     *terminalSession
 	sharedID       string
@@ -89,12 +91,15 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 		title = fmt.Sprintf("Claude %d", m.sequence)
 	} else if kind == "claude-login" {
 		title = "Claude 账号登录"
+	} else if input.agentTitle != "" {
+		title = input.agentTitle
 	}
 	session := newTerminalSession(file)
 	session.envID = input.sessionEnvID
 	if input.observeProgram {
 		session.programStatus.id = session.envID
 	}
+	session.agentAccountID = input.AgentAccountID
 	session.hostInput = input.hostInput
 	session.hostStarted = input.hostInput
 	session.creationOrder = m.sequence
@@ -640,6 +645,9 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		input.sessionEnvID = randomToken()[:32]
 	}
 	script := terminalScript(guestPath(workspace), input.Kind, launchCommand, input.sessionEnvID)
+	if script, err = s.agentTerminalScript(&input, workspace, script); err != nil {
+		return nil, err
+	}
 	var selection claudeSelection
 	var finished func(*terminalSession)
 	if managed {

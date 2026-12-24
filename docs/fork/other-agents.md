@@ -6,15 +6,19 @@ How to use **Codex** (and, untested, **Gemini CLI**) inside the Cage VM, with on
 > - **Region and terms.** OpenAI and Google have their own lists of supported regions and their own rules on multiple accounts. A node that passes Cage's exit checks isn't guaranteed to be accepted by them. In Direct mode your real IP is visible to every vendor.
 > - **No isolation between accounts yet.** Every account, Claude's included, runs as the same Linux user in the VM, so any agent can read any other account's credentials. Only run agents you trust with all of your logins in the same environment.
 
-**Status (2026-12-24).** Codex works, through the helper and by hand, over the direct exit. Gemini is postponed: its steps below haven't been tried with a real account. Next is Phase 2, the menu items. See [Test results](#test-results).
+**Status (2026-12-24).** Codex works, through the helper and by hand, over the direct exit. Gemini is postponed: its steps below haven't been tried with a real account. The menu items (Phase 2) work in a real build with a real account. See [Test results](#test-results).
 
 All commands run in a **普通终端** (normal terminal) in the Cage workbench, unless noted.
 
 ## Codex with cage-agent
 
+### From the menu
+
+In a build of this branch, a project's **New terminal** menu lists every signed-in account, for example **Codex · work**. Clicking it opens Codex in that project; when Codex exits, the terminal becomes a normal shell that stays on that account, so `codex resume` works there. In any other terminal, use `cage-agent run codex/work resume`. Sign in first with `cage-agent login`, below.
+
 ### Install the helper
 
-Until Phase 2 installs it automatically, copy it in from a checkout of this repo, inside the VM:
+A build of this branch installs `cage-agent` in the VM, and keeps it up to date, each time the menu opens. With any other build, copy it in from a checkout of this repo, inside the VM:
 
 ```sh
 install -D -m 755 internal/workbench/agent-accounts.py ~/.local/bin/cage-agent
@@ -178,6 +182,8 @@ Tests 1–8 are the Phase 0 checklist, run on 2026-12-23 with real ChatGPT accou
 | 8 | OpenAI and Google accept the region of the exit you used | ✅ OpenAI, direct exit; proxy nodes untested. Google postponed |
 | 9 | `cage-agent`: login, list, run and remove | ✅ Unit tests with a fake `codex` (`internal/workbench/agent-accounts.test.py`). ✅ Offline with the real `codex-cli 0.180.0` against `mock-openai`: token login, list, a turn, remove. ✅ Real account (2026-12-24): login, and removing that second folder left `codex/work` signed in |
 | 10 | An interactive session from the Mac through `cage run --tty` | ✅ Signed in, replied, `/status` and `/quit` worked (2026-12-24) |
+| 11 | Menu items, automated: only signed-in accounts are listed, nothing shows without any, keyboard and click start the right account, the helper installs itself, a shell follows the agent | ✅ `internal/workbench/agent_accounts_test.go`, `ui/scripts/agent-terminal-items-smoke.mjs` (2026-12-24) |
+| 12 | Menu items in a real build with a real account | ✅ Item and tab name, signed-in start, reply, `/quit` to a shell; 普通终端 and Claude 终端 unchanged (2026-12-24, 2026-12-26). `codex resume` in the shell that follows asked for a sign-in at first; fixed and re-checked on 2026-12-26 |
 
 **Still open:**
 

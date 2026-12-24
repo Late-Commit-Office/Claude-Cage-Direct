@@ -1,6 +1,6 @@
 # Plan: other AI accounts as terminals in Cage
 
-Status: Phase 0 is done for Codex: the manual recipe, offline checks, and a real-account check (2026-12-23, direct exit). Gemini is postponed. Phase 1, the `cage-agent` helper, is done (2026-12-24), including real-account checks; Phase 2 is next. Progress and what's still needed: `other-agents.md`, "Test results". Last revised 2026-12-24 against `direct` @ `0df5bbe9`. Work happens on branch `direct-vendors`.
+Status: Phase 0 is done for Codex: the manual recipe, offline checks, and a real-account check (2026-12-23, direct exit). Gemini is postponed. Phase 1, the `cage-agent` helper, is done (2026-12-24), including real-account checks. Phase 2, the menu items, is written and passes its automated tests (2026-12-24); it also works in a real build with a real account (`other-agents.md`, test 12). Progress and what's still needed: `other-agents.md`, "Test results". Last revised 2026-12-24 against `direct` @ `0df5bbe9`. Work happens on branch `direct-vendors`.
 
 ## 1. Goal
 
@@ -62,7 +62,7 @@ Each agent account is a folder in the VM: `~/.cage-agents/<provider>/<name>/`. T
 
 ### 3.2 `cage-agent` helper (new file, installed in the VM)
 
-`internal/workbench/agent-accounts.py` will be embedded with `//go:embed` in Phase 2. The host then installs it at `~/.local/bin/cage-agent`, using the sha256-checked bootstrap from `desktop_codex.go`.
+`internal/workbench/agent-accounts.py` is embedded with `//go:embed` in `agent_accounts.go`. The host installs it at `~/.local/bin/cage-agent`, with a sha256-checked bootstrap like the one in `desktop_codex.go`, whenever the VM's copy differs.
 
 It holds a **provider table**, `PROVIDERS`, so adding a vendor means adding one entry: its binary, the variable that sets its config home, its login and status commands, its npm package, and any config it needs. Codex is the only entry so far. What a Gemini entry needs is in §9, row 5: `GEMINI_CLI_HOME`, two extra variables, and a file check instead of a status command.
 
@@ -79,17 +79,18 @@ Names use `[a-z0-9][a-z0-9_-]{0,31}`, and provider keys come only from the table
 
 ### 3.3 Backend (new file `internal/workbench/agent_accounts.go`)
 
-- **`GET /api/agent-accounts`** installs or checks the helper and runs `cage-agent list --json` over the control session. It returns **only `ready` accounts** and caches the result for about 60 s. The cache is refreshed when the menu asks with `?refresh=1`. When the VM isn't running, it returns `[]`.
-- **`agentTerminalScript(input, workspace)`:**
-  - Rejects the request unless `input.Kind == "shell"` and the id is valid and was `ready` in the last listing.
-  - Returns: `cd <ws> && exec env TERM=… CAGE_WORKBENCH=1 bash -lic 'cage-agent run <id>; exec bash -il'`. This is the same shape as the Claude script at `terminal_service.go:743`, so the user lands in a shell when the agent exits.
-- **`labelAgentTerminal(session, id)`** (optional) renames the tab from "终端 N" to "Codex · work".
+- **`GET /api/agent-accounts`** sends the helper over the shared control session, installs it if the VM's copy differs, and runs `cage-agent list --json`, all in one call. It returns **only `ready` accounts**, and `[]` when the VM isn't running. There's no cache: a listing takes about 0.05 s (§9, row 6).
+- **`agentTerminalScript(input, workspace, shell)`:**
+  - Returns the ordinary shell script unchanged when there's no `agent_account_id`.
+  - Otherwise rejects the request unless `input.Kind == "shell"` and the id was `ready` in the last listing.
+  - Runs `cage-agent run <id>` in a login shell in the project folder, then the ordinary shell script. So when the agent exits, the user lands in the same shell a normal terminal gives, except that the account's home variable (`CODEX_HOME`) stays set. A plain `codex resume <id>`, which Codex suggests on exit, then works on that account.
+- **Tab name:** the tab is called "Codex · work" instead of "终端 N", and shows the robot icon the menu uses.
 
 ### 3.4 UI (new file `ui/src/agent-terminal-items.jsx`)
 
-- `<AgentTerminalItems busy atLimit onSelect />` fetches `/agent-accounts?refresh=1` when it mounts, which is when the menu opens.
+- `<AgentTerminalItems disabled onSelect />` fetches `/agent-accounts` when it mounts, which is when the menu opens.
 - It renders one `role="menuitem"` button per ready account: `<AgentIcon/> {provider_name} · {label}`.
-- Clicking one calls `onSelect("shell", undefined, undefined, id)`.
+- Clicking one creates a `shell` terminal with `agent_account_id` set.
 - It renders nothing while loading, on error, or when the list is empty, so the menu looks exactly as it does today.
 - The `ArrowUp`/`ArrowDown` keyboard handling in `terminal-menu.jsx` already queries all `button:not(:disabled)`, so the new items are keyboard-reachable for free.
 - It adds no translatable strings: the labels are the vendor names and the user's own labels. So none of the 15 `locales/*.json` files change.
@@ -110,22 +111,24 @@ Then reopen the **New terminal** menu, and **Codex · work** appears. A later ph
 
 | File | Change | Lines |
 |---|---|---|
-| `internal/workbench/terminal_service.go` | Field `AgentAccountID string \`json:"agent_account_id,omitempty"\`` in `terminalRequest` | +1 |
-| `internal/workbench/terminal_service.go` | After `script := terminalScript(...)` (`:427`): `if input.AgentAccountID != "" { if script, err = s.agentTerminalScript(input, workspace); err != nil { return nil, err } }` | +3 |
-| `internal/workbench/terminal_service.go` | Optional tab label after `startReplacing` succeeds | +1 |
-| `internal/workbench/server.go` | `mux.HandleFunc("GET /api/agent-accounts", s.listAgentAccounts)` | +1 |
-| `ui/src/terminal-menu.jsx` | Import plus one `<AgentTerminalItems … />` after the Claude button | +2 |
-| `ui/src/main.jsx` | `createTerminal` takes `agentId` and spreads `agent_account_id`; `onSelect` forwards it | ~2 changed |
+| `internal/workbench/terminal_service.go` | Fields `AgentAccountID` and `agentTitle` in `terminalRequest` | +2 |
+| `internal/workbench/terminal_service.go` | `startReplacing`: use `agentTitle` as the tab name when set | +2 |
+| `internal/workbench/terminal_service.go` | `createTerminalLocked`: pass `script` through `s.agentTerminalScript` right after `terminalScript(...)` | +3 |
+| `internal/workbench/terminal_service.go`, `terminal_session.go` | The session keeps `agentAccountID`, and `summary` reports it as `agent_account_id` | +3 |
+| `ui/src/workspace-tabs.jsx` | `TabIcon` gets `agent` for tabs with an `agent_account_id` | 1 changed |
+| `internal/workbench/server.go` | `agentAccounts` field in `Server`; `GET /api/agent-accounts` route | +2 |
+| `ui/src/terminal-menu.jsx` | Import, plus one `<AgentTerminalItems … />` after the Claude button | +2 |
+| `ui/src/main.jsx` | `createTerminal` and `onSelect` take `agentId`; the request includes `agent_account_id` | +1, 2 changed |
 
-**New files:** `agent_accounts.go`, `agent_accounts_test.go`, `agent-accounts.py`, `agent-accounts.test.py`, `ui/src/agent-terminal-items.jsx`, and possibly `ui/src/agent-terminal-items.test.mjs`.
+**New files:** `agent_accounts.go`, `agent_accounts_test.go`, `agent-accounts.py`, `agent-accounts.test.py`, `ui/src/agent-terminal-items.jsx`, `ui/scripts/agent-terminal-items-smoke.mjs`.
 
-That's about **10 lines in 4 upstream files.** The UI edits break the current fork rule ("never edit `ui/src/**`"), so this lives outside the four-commit `direct` branch (§6).
+That's **15 added and 3 changed lines in 6 upstream files.** The UI edits break the current fork rule ("never edit `ui/src/**`"), so this lives outside the four-commit `direct` branch (§6).
 
 ## 5. Phases
 
 1. **Phase 0: docs only, no code.** Document the manual recipe (`docs/fork/other-agents.md`): `npm i -g @openai/codex`, then `CODEX_HOME=~/.cage-agents/codex/work codex login`. This validates the login flows through the exit node and the Cage browser before anything is built. **Done for Codex (2026-12-23)**, including a real-account session over the direct exit. The Gemini checks are postponed (`other-agents.md`, "Test results").
 2. **Phase 1: the helper alone.** Ship `cage-agent` with Codex only. It's usable from any plain terminal (`cage-agent run codex/work`) and from the host (`cage run --tty cage-agent run codex/work`). It changes **no upstream lines**. The helper is copied into `~/.local/bin` by hand (`other-agents.md`), and Phase 2 installs it from the first `/api/agent-accounts` call. **Done (2026-12-24)**, including a real sign-in and a session started from the Mac.
-3. **Phase 2: menu items.** Add the backend route, the terminal hook and the UI component. This is the feature the user asked for.
+3. **Phase 2: menu items.** Add the backend route, the terminal hook and the UI component. This is the feature the user asked for. **Written and tested automatically (2026-12-24)**; the real-build check is `other-agents.md`, test 12.
 4. **Phase 3 (optional):**
    - a "Sign in to another AI account…" menu item that opens a normal terminal pre-filled with `cage-agent login`;
    - opening agent logins in the browser's private login context, as Claude's are, so multiple accounts of one vendor don't share a web session. Less urgent since the real-account test (2026-12-23): `codex login` didn't leave chatgpt.com signed in. Mechanism (traced 2026-11-28):
@@ -242,7 +245,7 @@ Verify each against the current CLI release. Don't rely on memory.
 - **Secrets.** Neither the host nor the helper reads credential files. `list` reports only the status command's exit code, and nothing logs CLI output.
 - **Injection.** Ids come from the helper's validated listing. The backend re-validates the format, and checks the id was in the last ready list, before putting it into the shell script with `shellescape.Quote`.
 - **Fail-closed.** Agent terminals are shell terminals, so they inherit the VM-ready and busy checks and the egress gate. When the network is closed, the CLI simply can't connect, the same as everything else in the VM.
-- **Rebase cost.** About 10 lines in 4 files. If upstream later adds its own multi-agent terminals, drop this feature rather than merge the two.
+- **Rebase cost.** About 18 lines in 6 files. If upstream later adds its own multi-agent terminals, drop this feature rather than merge the two.
 
 ## 11. Verification plan (for when code is written)
 

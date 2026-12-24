@@ -120,7 +120,8 @@ def accounts():
         states = list(pool.map(lambda item: ready(*item), found))
     return [{"id": f"{provider}/{path.name}", "provider": provider,
              "provider_name": PROVIDERS[provider]["name"], "name": path.name,
-             "label": read_label(path), "ready": state}
+             "label": read_label(path), "ready": state,
+             "home_env": PROVIDERS[provider]["home_env"]}
             for (provider, path), state in zip(found, states)]
 
 

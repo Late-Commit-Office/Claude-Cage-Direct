@@ -47,6 +47,7 @@ type terminalSession struct {
 	loginReturn           string
 	loginWatch            *terminalLoginWatch
 	claudeAccountSource   string
+	agentAccountID        string
 	worktree              string // Claude Code worktree name of the session it serves.
 	cmd                   *exec.Cmd
 	file                  terminalPTY
@@ -129,6 +130,7 @@ func (t *terminalSession) summary() map[string]any {
 		"claude_account_id": t.claudeAccountID, "claude_account_source": t.claudeAccountSource, "cli_session_id": t.sharedID, "paused": t.paused,
 		"background_login": t.backgroundLogin, "login_notice": t.loginNotice, "login_return": t.loginReturn, "cli_starting": t.cliStartupPendingLocked(), "host_input": t.hostInput,
 		"worktree": t.worktree, "browser_instance_id": t.browserInstanceID,
+		"agent_account_id": t.agentAccountID,
 		// generation distinguishes a login tab from the terminal that later
 		// replaces it under the same ID; bulk actions name both values.
 		"host_started": t.hostStarted, "generation": t.creationOrder,

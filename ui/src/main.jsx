@@ -905,13 +905,14 @@ function App() {
     setTerminalChoice(previous => previous?.anchor === origin.anchor ? null
       : { path: tab.workspace, ...origin, split: { target: tab.id, side } });
   };
-  const createTerminal = async (path, kind, accountId, autoHandoff, split, worktree) => {
+  const createTerminal = async (path, kind, accountId, autoHandoff, split, worktree, agentId) => {
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
       ...(accountId && { claude_account_id: accountId }),
       ...(autoHandoff !== undefined && { auto_handoff: autoHandoff }),
       ...(kind === "claude" && typeof worktree === "string" && { worktree }),
+      ...(agentId && { agent_account_id: agentId }),
     });
     showTerminal(result, split);
     if (result.browser_instance_id) await showAccountLogin(result, "terminal");
@@ -1063,7 +1064,7 @@ function App() {
       atLimit={liveTerminalCount(tabs) + (enrollmentID ? 1 : 0) >= TERMINAL_LIMIT}
       usesOfficialCLI={(settings?.claude_terminal_command?.trim() || "claude") === "claude"}
       onClose={() => setTerminalChoice(null)}
-      onSelect={(kind, accountId, autoHandoff, worktree) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, terminalChoice.split, worktree).catch((e) => notify(e.message))} />
+      onSelect={(kind, accountId, autoHandoff, worktree, agentId) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, terminalChoice.split, worktree, agentId).catch((e) => notify(e.message))} />
   );
   const openEditor = async (path = workspace) => {
     if (!path) { setProjectDialog({}); return; }

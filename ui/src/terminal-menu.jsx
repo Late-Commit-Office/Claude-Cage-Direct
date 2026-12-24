@@ -3,6 +3,7 @@ import { placeMenu } from "./anchored-menu.mjs";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TerminalSquare } from "lucide-react";
 import { AgentIcon } from "./agent-icon";
+import { AgentTerminalItems } from "./agent-terminal-items";
 import { accountCaption } from "./account-privacy";
 import { InlineSelect } from "./inline-select";
 import { inSelectPopup } from "./select-popup";
@@ -172,6 +173,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       <button role="menuitem" disabled={busy || atLimit} onClick={configureCode}>
         <AgentIcon />{tr("Claude 终端")}
       </button>
+      <AgentTerminalItems disabled={busy || atLimit} onSelect={id => onSelect("shell", undefined, undefined, undefined, id)} />
     </div>, document.body,
   );
 }
