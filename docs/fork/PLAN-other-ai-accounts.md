@@ -1,6 +1,6 @@
 # Plan: other AI accounts as terminals in Cage
 
-Status: Phase 0 is done for Codex: the manual recipe, offline checks, and a real-account check (2026-12-23, direct exit). Gemini is postponed. No Cage code written yet; Phase 1 is next. Progress and what's still needed: `other-agents.md`, "Progress". Last revised 2026-12-23 against `direct` @ `0df5bbe9`. Work happens on branch `direct-vendors`.
+Status: Phase 0 is done for Codex: the manual recipe, offline checks, and a real-account check (2026-12-23, direct exit). Gemini is postponed. Phase 1, the `cage-agent` helper, is written and tested offline (2026-12-24); Phase 2 is next. Progress and what's still needed: `other-agents.md`, "Progress". Last revised 2026-12-23 against `direct` @ `0df5bbe9`. Work happens on branch `direct-vendors`.
 
 ## 1. Goal
 
@@ -29,7 +29,7 @@ This follows upstream's own rule for Claude (`docs/guide/accounts.md`): *run the
 
 - **Logging in:** the vendor CLI's own flow runs inside the VM (`codex login` opening the Cage browser, Gemini's Google OAuth, and so on), through the selected exit node.
 - **Credentials:** they stay in the CLI's own files in the VM, in one folder per account. Cage sees only public status: provider, account name, and whether the account is signed in.
-- **Token login is in scope (later phase).** A CLI's *own* key or token login, such as `codex login --with-api-key` or Gemini's `GEMINI_API_KEY`, is still native, because the CLI stores the credential in the account's home. `cage-agent login <provider> <name> --token` would pipe the key from the terminal into the CLI on stdin and never store it itself. Each provider entry gets an optional `token_login` field (Codex: `["login", "--with-api-key"]`). This is also the login the offline tests use (§12).
+- **Token login is in scope (built in Phase 1).** A CLI's *own* key or token login, such as `codex login --with-api-key` or Gemini's `GEMINI_API_KEY`, is still native, because the CLI stores the credential in the account's home. `cage-agent login <provider> <name> --token` pipes the key from the terminal into the CLI on stdin and never stores it itself. Each provider entry gets an optional `token_login` field (Codex: `["login", "--with-api-key"]`). This is also the login the offline tests use (§12).
 - **Out of scope:**
   - API-key gateways and CLIProxy-style token bridges, where Cage would hold the key or proxy requests;
   - pointing Claude Code at another backend (`ccs` already does that);
@@ -64,7 +64,7 @@ Each agent account is a folder in the VM: `~/.cage-agents/<provider>/<name>/`. T
 
 `internal/workbench/agent-accounts.py` is embedded with `//go:embed`. The host installs it at `~/.local/bin/cage-agent`, using the sha256-checked bootstrap from `desktop_codex.go`.
 
-It holds a **provider table**, so adding a vendor means adding one entry:
+It holds a **provider table**, so adding a vendor means adding one entry. The sketch below is the original design. The shipped table has Codex only, installs with `npm install --global`, and adds `device_login` and `config` (the forced file credential store):
 
 ```python
 PROVIDERS = {
@@ -84,11 +84,11 @@ Commands:
 | Command | Behaviour |
 |---|---|
 | `cage-agent list --json` | For each account folder, runs the provider's status command with the home env set, with a short timeout. Prints `[{id, provider, provider_name, name, label, ready}]`. `id` is `<provider>/<name>`. It never prints credentials or CLI output. |
-| `cage-agent login <provider> <name>` | Creates the folder (mode 700), installs the CLI if it's missing, and runs the login command interactively. It's run from a normal terminal; nothing in the workbench UI starts it. |
+| `cage-agent login <provider> <name> [--label L] [--device \| --token]` | Creates the folder (mode 700), installs the CLI if it's missing, and runs the login command interactively. It's run from a normal terminal; nothing in the workbench UI starts it. |
 | `cage-agent run <provider>/<name> [args…]` | Checks the account exists, then `exec`s the CLI with only the home env added. It's used by the menu item and by people typing in a plain terminal. |
 | `cage-agent remove <provider>/<name>` | Asks for confirmation, then deletes the folder. |
 
-Names use `[a-z0-9-]{1,32}`, and provider keys come only from the table, so ids are safe to use as paths and in shell commands.
+Names use `[a-z0-9][a-z0-9_-]{0,31}`, and provider keys come only from the table, so ids are safe to use as paths and in shell commands.
 
 ### 3.3 Backend (new file `internal/workbench/agent_accounts.go`)
 
@@ -137,7 +137,7 @@ That's about **10 lines in 4 upstream files.** The UI edits break the current fo
 ## 5. Phases
 
 1. **Phase 0: docs only, no code.** Document the manual recipe (`docs/fork/other-agents.md`): `npm i -g @openai/codex`, then `CODEX_HOME=~/.cage-agents/codex/work codex login`. This validates the login flows through the exit node and the Cage browser before anything is built. **Done for Codex (2026-12-23)**, including a real-account session over the direct exit. The Gemini checks are postponed (`other-agents.md`, "Progress").
-2. **Phase 1: the helper alone.** Ship `cage-agent` with Codex only. It's usable from any plain terminal (`cage-agent run codex/work`) and from the host (`cage run cage-agent run codex/work`). It needs **zero upstream lines** except the install hook. One way to avoid even that: install the helper lazily from the first `/api/agent-accounts` call, which arrives in Phase 2.
+2. **Phase 1: the helper alone.** Ship `cage-agent` with Codex only. It's usable from any plain terminal (`cage-agent run codex/work`) and from the host (`cage run cage-agent run codex/work`). It needs **zero upstream lines** except the install hook. **Decided:** no install hook in Phase 1. The helper is copied into `~/.local/bin` by hand (`other-agents.md`), and Phase 2 installs it from the first `/api/agent-accounts` call. **Written and tested offline (2026-12-24)**; running it through `cage run` from the host is untested.
 3. **Phase 2: menu items.** Add the backend route, the terminal hook and the UI component. This is the feature the user asked for.
 4. **Phase 3 (optional):**
    - a "Sign in to another AI account…" menu item that opens a normal terminal pre-filled with `cage-agent login`;
@@ -244,7 +244,7 @@ Verify each against the current CLI release. Don't rely on memory.
 | 4 | Codex: does its Linux sandbox (Landlock/seccomp) work in the Debian 13 VM? | If not, decide whether `run` passes a sandbox flag. The VM is already the isolation layer. | ✅ Yes (2026-11-29): `--sandbox workspace-write` ran a real command in the Cage VM, driven offline by `LCO-tools/mock-openai`. |
 | 5 | Gemini CLI: is there a per-profile home env (e.g. `GEMINI_CLI_HOME`)? If not, the fallback is `HOME=<account dir>` for the process only. Is there a cheap status check? Does `NO_BROWSER=true` give a paste-code login? | Decides whether the Gemini row is possible, and what it looks like. | ✅ `GEMINI_CLI_HOME` replaces the home directory, so files go to `$GEMINI_CLI_HOME/.gemini/` (`oauth_creds.json`). `NO_BROWSER=true` gives a paste-code login. `GEMINI_FORCE_FILE_STORAGE=true` avoids the native keychain. ❌ There's no status command. **Decision:** `ready` means `oauth_creds.json` exists. The helper tests only that the file exists and never reads it. |
 | 5b | Is `codex login status` a reliable "ready" check? | It decides which accounts the menu lists. | **No** (offline test): after a refused refresh, Codex tells the user to sign in again, but `login status` still says "Logged in using ChatGPT", because it only reads `auth.json`. A dead login can therefore appear in the menu. The terminal still opens, and Codex itself asks for a new sign-in, so this is acceptable for the MVP; note it in the docs. A stricter check would need to read the token's expiry from `auth.json`, which bends the "never read credentials" rule, so decide before Phase 2. |
-| 6 | Cost of `cage-agent list`: it runs N status commands per menu open. Do they make network calls, and how slow are they? | If they're slow, check status only at login and on a timer, and have the menu read the cached result. | Open. Gemini's check is a file test, so it's cheap. Codex's cost is unmeasured. |
+| 6 | Cost of `cage-agent list`: it runs N status commands per menu open. Do they make network calls, and how slow are they? | If they're slow, check status only at login and on a timer, and have the menu read the cached result. | ✅ Cheap (2026-12-24, `codex-cli 0.180.0`): `codex login status` took about 0.03 s and works with the network blocked; `cage-agent list --json` took about 0.05 s for two accounts. The menu can check each time it opens. Gemini's check is a file test. |
 | 7 | Exit policy: are Cage's exit-country checks (`internal/exitpolicy`) based on Anthropic's list? OpenAI's and Google's supported regions differ. | Document that a passing Cage check doesn't guarantee another vendor accepts the region. Don't change the policy code. | Open. Documented as a caveat in `other-agents.md`. OpenAI accepted the direct exit in the real-account test (2026-12-23); proxy nodes are untested. |
 | 8 | Does `routeAccountCommand` (per-account node) work for a non-Claude process with only new code? | Only needed for Phase 3. | Open (Phase 3). |
 

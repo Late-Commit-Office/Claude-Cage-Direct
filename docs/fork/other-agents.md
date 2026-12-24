@@ -1,6 +1,6 @@
 # Other vendors' agent CLIs in Cage: manual recipe
 
-This is Phase 0 of `PLAN-other-ai-accounts.md`. It shows how to sign in to and use **Codex** and **Gemini CLI** inside the Cage VM by hand, with one folder per account. No Cage code is involved. The later phases automate exactly these steps.
+This is Phase 0 of `PLAN-other-ai-accounts.md`. It shows how to sign in to and use **Codex** and **Gemini CLI** inside the Cage VM by hand, with one folder per account. No Cage code is involved. For Codex, the [`cage-agent` helper](#the-cage-agent-helper) now automates these steps.
 
 > [!WARNING]
 > - **Region and terms.** OpenAI and Google have their own lists of supported regions and their own rules on multiple accounts. A node that passes Cage's exit checks isn't guaranteed to be accepted by them. In Direct mode your real IP is visible to every vendor.
@@ -37,12 +37,31 @@ All commands run in a **普通终端** (normal terminal) in the Cage workbench, 
   - OpenAI accepted the region and gave no error;
   - two terminals on one account, left for over 70 minutes and then prompted at about the same time, stayed signed in, and `login status` still exited 0. It wasn't confirmed that both terminals actually refreshed at that moment.
 
+- **Phase 1, the `cage-agent` helper** (2026-12-24): unit tests with a fake `codex`, plus an offline run of the real `codex-cli 0.180.0` against `mock-openai` (token login, list, a turn, remove). Not yet tested: a real browser login through the helper, and `cage run cage-agent …` from the host.
+
 **Still needed:**
 
 1. **Optional, not blocking:** repeat items 1, 7 and 8 over a proxy node. Only the direct exit was tested, and whether OpenAI accepts a region depends on the node's country.
 2. **Gemini:** postponed. Item 6 needs a Google account. Offline tests would need a separate `mock-gemini/` (API-key mode only).
 3. **Before Phase 2:** decide whether the menu's "ready" check may read the token's expiry from `auth.json` (plan §9, row 5b).
-4. **Next phase:** Phase 1, the `cage-agent` helper (plan §5).
+4. **Next phase:** Phase 2, the menu items (plan §5).
+
+## The cage-agent helper
+
+Codex only for now. Until Phase 2 installs it automatically, copy it in from a checkout of this repo, inside the VM:
+
+```sh
+install -D -m 755 internal/workbench/agent-accounts.py ~/.local/bin/cage-agent
+```
+
+```sh
+cage-agent login codex work           # --device: device code; --token: API key; --label: display name
+cage-agent list                       # --json for scripts
+cage-agent run codex/work             # anything after the account goes to codex
+cage-agent remove codex/work          # asks first; deletes the login, settings and session history
+```
+
+Folders made by hand with the recipe below show up as they are. "Signed in" only means Codex has a saved login: if OpenAI has revoked it, Codex asks you to sign in again when you use it.
 
 ## Codex (ChatGPT plan)
 
